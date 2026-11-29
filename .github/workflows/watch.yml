@@ -1,0 +1,44 @@
+name: YT Playback Test
+
+on:
+  repository_dispatch:
+    types: [watch-channel]
+  workflow_dispatch:
+    inputs:
+      channel_url:
+        description: "Channel URL (e.g. https://www.youtube.com/@handle)"
+        required: true
+      max_videos:
+        default: "3"
+      watch_seconds:
+        default: "60"
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm install
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Run playback test
+        run: node watch.js
+        env:
+          CHANNEL_URL: ${{ github.event.client_payload.channel_url || inputs.channel_url }}
+          MAX_VIDEOS: ${{ github.event.client_payload.max_videos || inputs.max_videos || '3' }}
+          WATCH_SECONDS: ${{ github.event.client_payload.watch_seconds || inputs.watch_seconds || '60' }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report
+          path: |
+            report.json
+            shots/
