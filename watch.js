@@ -27,14 +27,31 @@ async function dismissConsent(page) {
 async function getLatestVideos(page) {
   await page.goto(`${CHANNEL_URL}/videos`, { waitUntil: 'domcontentloaded' });
   await dismissConsent(page);
-  await page.waitForSelector('a#video-title-link, a#video-title', { timeout: 30000 });
-  const links = await page.$$eval('a#video-title-link, a#video-title', (as) =>
-    as.map((a) => ({ title: (a.textContent || a.title || '').trim(), href: a.href }))
+
+  const sel = 'a[href*="/watch?v="]';
+  await page.waitForSelector(sel, { timeout: 30000 });
+
+  const links = await page.$$eval(sel, (as) =>
+    as.map((a) => ({
+      title: (a.getAttribute('title') || a.getAttribute('aria-label') || a.textContent || '').trim(),
+      href: a.href,
+    }))
   );
+
+  // De-duplicate by video id (each video has several links: thumbnail + title)
   const seen = new Set();
-  return links
-    .filter((l) => l.href.includes('/watch?v=') && !seen.has(l.href) && seen.add(l.href))
-    .slice(0, MAX_VIDEOS);
+  const out = [];
+  for (const l of links) {
+    let id = null;
+    try {
+      id = new URL(l.href).searchParams.get('v');
+    } catch {}
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ title: l.title || id, href: `https://www.youtube.com/watch?v=${id}` });
+    if (out.length >= MAX_VIDEOS) break;
+  }
+  return out;
 }
 
 async function watchVideo(page, video, idx) {
@@ -75,6 +92,8 @@ async function watchVideo(page, video, idx) {
   } catch (e) {
     result.error = e.message;
     console.error(`Video ${idx} failed:`, e.message);
+    fs.mkdirSync('shots', { recursive: true });
+    await page.screenshot({ path: `shots/video-${idx}-error.png` }).catch(() => {});
   }
   return result;
 }
